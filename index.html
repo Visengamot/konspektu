@@ -1,4 +1,4 @@
-﻿<!doctype html>
+<!doctype html>
 <html lang="ru">
 <head>
 <meta charset="utf-8">
@@ -13,6 +13,7 @@
 @media(max-width:740px){.wrap{width:calc(100% - 28px)}.header-inner{flex-wrap:wrap;gap:7px;padding:10px 0;min-height:0}.nav{order:3;margin:0;width:100%}.header-actions{gap:5px}.brand{font-size:21px}.brand-icon{width:29px;height:29px}.header-actions .btn{min-height:34px;padding:5px 7px;font-size:12px}.role{padding:0 2px}.role select{font-size:12px;padding:5px 1px}.hero{margin-top:12px;min-height:265px}.hero-copy{padding:18px}.hero-art{width:49%;opacity:.44;right:-2%}.hero-copy p{font-size:14px;max-width:270px}.hero h1{font-size:clamp(33px,7.5vw,51px)}.catalog-heading h2,.work-heading h1{font-size:29px}.filters{grid-template-columns:1fr 1fr}.filters label:first-child{grid-column:1/-1}.filters label:last-child{grid-column:1/-1}.cards{grid-template-columns:repeat(2,minmax(0,1fr))}.row{align-items:flex-start;flex-direction:column}.row .actions{flex:none}}
 @media(max-width:475px){.cards{grid-template-columns:minmax(0,1fr)}.catalog-heading{align-items:start}.count{padding:4px 7px}.form-row{grid-template-columns:1fr}.dialog-inner{padding:14px}.dialog-actions .danger{margin-left:0}.header-actions>.btn .icon{display:none}.header-inner{gap:5px}}
 .material-photo{display:block;max-width:100%;max-height:44vh;object-fit:contain;border-radius:10px;margin-top:12px}.dialog-inner .auth-mode{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.form-message{min-height:1.5em;color:var(--muted);font-size:14px}.subtext+.note{margin-top:9px}.footer #account{overflow-wrap:anywhere}
+ .hero-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.hero-actions #student-start:not([hidden])+.hero-search{color:#fffefa;background:#17392b;border-color:#a8c4a6}.hero-actions .hero-search:hover{filter:brightness(1.15)}
 </style>
 </head>
 <body>
@@ -27,7 +28,7 @@
 </div></header>
 <main class="wrap" id="main"><p id="connection-alert" class="alert" role="status" hidden></p>
 <section id="catalog" aria-labelledby="catalog-title">
-<div class="hero"><div class="hero-copy"><div class="eyebrow hero-kicker"><span class="dot"></span>Студенческая библиотека</div><h1>Учиться проще<br><em>вместе.</em></h1><p>Ищите конспекты по своим дисциплинам и делитесь записями, которые помогли вам разобраться.</p><button type="button" class="btn hero-cta" data-action="focus-search">Найти конспект <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div>
+<div class="hero"><div class="hero-copy"><div class="eyebrow hero-kicker"><span class="dot"></span>Студенческая библиотека</div><h1>Учиться проще<br><em>вместе.</em></h1><p>Читайте конспекты без входа. Чтобы делиться материалами и ставить оценки, можно начать без почты и пароля.</p><div class="hero-actions"><button type="button" id="student-start" class="btn hero-cta" data-action="student" disabled hidden>Попробовать без регистрации</button><button type="button" class="btn hero-cta hero-search" data-action="focus-search">Найти конспект <svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button></div></div>
 <svg class="hero-art" viewBox="0 0 590 306" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0v24" fill="none" stroke="#9fb8a0" stroke-opacity=".25"/></pattern><pattern id="papergrid" width="15" height="15" patternUnits="userSpaceOnUse"><path d="M15 0H0v15" fill="none" stroke="#748677" stroke-opacity=".17"/></pattern><pattern id="rules" width="160" height="19" patternUnits="userSpaceOnUse"><path d="M0 18h160" stroke="#a8c4a6" stroke-opacity=".56"/></pattern><linearGradient id="gr" x1="0" x2="1"><stop stop-color="#1b3b30"/><stop offset=".43" stop-color="#1b3b30" stop-opacity="0"/></linearGradient></defs>
 <path fill="url(#grid)" d="M0 0h590v306H0z"/><path fill="url(#gr)" d="M0 0h590v306H0z"/><circle cx="327" cy="149" r="124" fill="none" stroke="#94ac8f" stroke-opacity=".35" stroke-dasharray="4 7"/><circle cx="327" cy="149" r="145" fill="none" stroke="#94ac8f" stroke-opacity=".21"/>

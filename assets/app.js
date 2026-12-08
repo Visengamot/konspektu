@@ -17,6 +17,7 @@ const privateMaterialFields = `${materialFields},author_id`;
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
 const icon = (name) => `<svg class="icon" aria-hidden="true"><use href="#i-${name}"/></svg>`;
 const normalize = (x) => x.trim().toLocaleLowerCase('ru').replace(/ё/g, 'е');
+const normalizeSubject = (x) => x.trim().replace(/\s+/gu, ' ');
 const plural = (n, forms) => forms[n % 100 >= 11 && n % 100 <= 14 ? 2 : n % 10 === 1 ? 0 : n % 10 >= 2 && n % 10 <= 4 ? 1 : 2];
 const options = (values, placeholder) => (placeholder ? `<option value="">${esc(placeholder)}</option>` : '') + values.map((x) => `<option>${esc(x)}</option>`).join('');
 const action = (cmd, label, id = '', cls = 'outline', symbol = '') => `<button type="button" class="btn ${cls}" data-action="${cmd}" data-id="${esc(id)}">${symbol ? icon(symbol) : ''}${esc(label)}</button>`;
@@ -28,12 +29,14 @@ const time = new Intl.DateTimeFormat('ru', { dateStyle: 'short', timeStyle: 'sho
 const formatTime = (value) => { const parsed = Date.parse(value); return Number.isFinite(parsed) ? time.format(parsed) : ''; };
 const browser = new URL(location.href);
 const authErrorCode = browser.searchParams.get('error_code') || new URLSearchParams(browser.hash.slice(1)).get('error_code');
-let api, session = null, profile = null, profileError = false, authReady = false, authRevision = 0, authReload, lastUserId;
+let api, session = null, profile = null, profileError = false, authReady = false, authBusy = false, authRevision = 0, authReload, lastUserId;
 let view = 'catalog', modalRevision = 0, viewRevision = 0, catalogRevision = 0, previewRevision = 0;
 let catalog = null, catalogError = false, catalogLoading = false, mine = [], moderation = [], reports = [], events = [];
 let sectionState = 'idle', noticeTimer, photoURL, previewURL;
 const isStudent = () => profile?.role === 'student';
 const isModerator = () => profile?.role === 'moderator';
+const isAnonymous = () => session?.user?.is_anonymous === true;
+const availableSubjects = () => [...new Set([...Object.keys(subjects), ...(catalog || []).map((m) => m.subject)])];
 
 function notify(message) {
   $('toast').textContent = message;
@@ -136,7 +139,7 @@ function card(m) {
 }
 function renderCatalog() {
   const query = normalize($('search').value).split(/\s+/).filter(Boolean);
-  const subject = mergeFilter($('subject-filter'), [...new Set([...Object.keys(subjects), ...(catalog || []).map((m) => m.subject)])], 'Все дисциплины');
+  const subject = mergeFilter($('subject-filter'), availableSubjects(), 'Все дисциплины');
   const kind = mergeFilter($('type-filter'), [...new Set([...types, ...(catalog || []).map((m) => m.kind)])], 'Все типы');
   const sort = $('sort').value;
   $('chips').innerHTML = ['', ...Object.keys(subjects)].map((s) => `<button type="button" class="chip ${s === subject ? 'active' : ''}" data-action="subject" data-id="${esc(s)}" aria-pressed="${s === subject}">${esc(s || 'Все темы')}</button>`).join('');
@@ -152,13 +155,15 @@ function renderCatalog() {
 }
 function renderHeader() {
   $('auth-button').textContent = session ? 'Выйти' : 'Войти';
-  $('auth-button').disabled = !api || !authReady;
+  $('auth-button').disabled = !api || !authReady || authBusy;
+  $('student-start').hidden = !api || !authReady || !!session;
+  $('student-start').disabled = authBusy;
   $('account').hidden = !session;
-  $('account').textContent = session ? `${profile?.display_name || session.user.email || 'Аккаунт'}${isModerator() ? ' · Модератор' : ''}` : '';
+  $('account').textContent = isAnonymous() ? 'Студент · без регистрации (этот браузер)' : session ? `${profile?.display_name || session.user.email || 'Аккаунт'}${isModerator() ? ' · Модератор' : ''}` : '';
   document.querySelector('.nav [data-view="moderation"]').hidden = !isModerator();
   const add = document.querySelector('.header-actions [data-action="add"]');
   add.hidden = isModerator();
-  add.disabled = !api || !authReady || (!!session && !isStudent());
+  add.disabled = !api || !authReady || authBusy || (!!session && !isStudent());
 }
 function renderView() {
   renderHeader();
@@ -169,7 +174,7 @@ function renderView() {
     if (active) btn.setAttribute('aria-current', 'page'); else btn.removeAttribute('aria-current');
   });
   if (view === 'catalog') { renderCatalog(); return; }
-  const controls = !api ? empty('Для просмотра нужно подключить общую базу.') : !authReady ? empty('Проверяем вход…') : !session ? empty('Войдите, чтобы увидеть свои материалы.', action('auth', 'Войти')) : !profile ? empty('Проверяем профиль…', profileError ? action('retry-profile', 'Повторить загрузку профиля') : '') : sectionState === 'loading' ? empty('Загружаем данные…') : sectionState === 'error' ? empty('Не удалось загрузить данные.', action('refresh-view', 'Повторить')) : '';
+  const controls = !api ? empty('Для просмотра нужно подключить общую базу.') : !authReady ? empty('Проверяем вход…') : !session ? empty('Чтобы увидеть свои материалы, начните как студент или войдите в аккаунт.', action('student', 'Попробовать без регистрации', '', 'primary') + action('auth', 'Войти')) : !profile ? empty('Проверяем профиль…', profileError ? action('retry-profile', 'Повторить загрузку профиля') : '') : sectionState === 'loading' ? empty('Загружаем данные…') : sectionState === 'error' ? empty('Не удалось загрузить данные.', action('refresh-view', 'Повторить')) : '';
   if (view === 'mine') {
     $('mine-list').innerHTML = controls || (mine.length ? mine.map((m) => row(m.title, `${m.subject} · ${m.kind}`, action('open', m.status === 'draft' ? 'Продолжить подачу' : 'Посмотреть', m.id), badge(m.status))).join('') : empty('Вы ещё ничего не добавляли. Нажмите «Добавить материал», чтобы отправить конспект на модерацию.'));
   } else {
@@ -253,13 +258,21 @@ function applySession(next) {
   if (session) authReload = setTimeout(reloadProfile, 0); // Do not call Supabase APIs inside the auth callback.
 }
 function authForm(mode = 'signin') {
-  if (!api || !authReady || session) return;
+  if (!api || !authReady || authBusy || session) return;
   const signup = mode === 'signup';
   showDialog(signup ? 'Создать аккаунт' : 'Войти в КонспектУ', `<div class="auth-mode">${action('auth-mode', 'Вход', 'signin', signup ? 'outline' : 'primary')}${action('auth-mode', 'Регистрация', 'signup', signup ? 'primary' : 'outline')}</div><form class="form-grid" id="auth-form" data-mode="${mode}">${signup ? '<label class="field">Имя <input name="name" maxlength="80" autocomplete="nickname" required></label>' : ''}<label class="field">Электронная почта <input type="email" name="email" autocomplete="email" maxlength="254" required></label><label class="field">Пароль <input type="password" name="password" autocomplete="${signup ? 'new-password' : 'current-password'}" ${signup ? 'minlength="8"' : ''} required>${signup ? '<span class="form-help">Не менее 8 символов.</span>' : ''}</label><p class="form-error" role="alert"></p><div class="dialog-actions" style="margin-top:0"><button type="submit" class="btn primary">${signup ? 'Зарегистрироваться' : 'Войти'}</button></div></form>`);
+}
+function studentForm() {
+  if (!api || !authReady || authBusy || session) return;
+  showDialog('Попробовать без регистрации', `<p>Почта и пароль не нужны. Вы сможете отправлять конспекты на модерацию, оценивать материалы и сообщать о проблемах.</p><p class="subtext">Профиль сохранится в этом браузере. Если выйти, очистить данные сайта или закрыть приватное окно, восстановить доступ к своим материалам не получится.</p><form id="student-form"><p class="form-error" role="alert"></p><div class="dialog-actions" style="margin-top:0"><button type="submit" class="btn primary">Начать как студент</button>${action('auth', 'Войти в аккаунт')}</div></form>`);
+}
+function studentSignOutForm() {
+  showDialog('Выйти из профиля студента?', `<p>Вернуться в этот профиль без почты или пароля не получится. Ваши материалы останутся в системе, но вы потеряете к ним доступ в разделе «Мои материалы».</p><form id="student-signout-form"><p class="form-error" role="alert"></p><div class="dialog-actions" style="margin-top:0"><button type="submit" class="btn outline danger">Выйти</button>${action('close', 'Остаться', '', 'primary')}</div></form>`);
 }
 function friendlyError(error, fallback) {
   if (error?.messageInApp) return error.messageInApp;
   const code = error?.code;
+  if (code === 'anonymous_provider_disabled') return 'Вход без регистрации пока недоступен. Каталог можно читать без входа.';
   if (code === 'invalid_credentials') return 'Проверьте электронную почту и пароль.';
   if (code === 'email_not_confirmed') return 'Подтвердите электронную почту по ссылке в письме, затем войдите.';
   if (code === 'weak_password') return 'Выберите более надёжный пароль.';
@@ -292,6 +305,18 @@ async function submitAuth(form, values) {
   }
 }
 
+async function startStudent(form) {
+  if (session) return;
+  const data = await result(api.auth.signInAnonymously());
+  if (!data?.session) throw appError('Не удалось открыть профиль студента. Попробуйте снова.');
+  if (form.isConnected && modal.open) closeDialog();
+  notify('Вы вошли как студент без регистрации.');
+}
+async function signOut() {
+  await result(api.auth.signOut({ scope: 'local' }));
+  notify('Вы вышли из профиля.');
+}
+
 async function getMaterial(id) {
   return result(api.from('materials').select(`${privateMaterialFields},content`).eq('id', id).single());
 }
@@ -311,7 +336,7 @@ async function openItem(id) {
   const published = m.status === 'published';
   const ownDraft = m.status === 'draft' && m.author_id === session?.user?.id && isStudent();
   const hasVoting = published && isStudent();
-  const current = showDialog(m.title, `<p class="subtext">${esc(m.subject)} · ${esc(m.kind)} · TXT ${published ? '' : badge(m.status)}</p><div class="note" tabindex="0" aria-label="Текст материала">${esc(m.content)}</div>${m.has_photo ? '<p id="photo-message" class="form-message" role="status">Загружаем фото…</p><img id="material-photo" class="material-photo" alt="Фото к конспекту" hidden>' : ''}<div class="dialog-actions">${action('download', 'Скачать TXT', m.id, 'primary', 'download')}${published && !session ? action('auth', 'Войти, чтобы оценить или пожаловаться') : ''}${hasVoting ? action('report', 'Пожаловаться', m.id, 'outline danger', 'flag') : ''}</div>${ownDraft ? `<form id="draft-form" class="form-grid" data-id="${esc(m.id)}" data-needs-photo="${m.has_photo}" style="margin-top:12px"><p class="form-help">Черновик пока виден только вам. ${m.has_photo ? 'При необходимости выберите фото заново; повторная загрузка не заменяет ранее сохранённое фото.' : ''}</p>${m.has_photo ? photoFields() : ''}<p class="form-error" role="alert"></p><div><button type="submit" class="btn primary">Отправить черновик на модерацию</button></div></form>` : ''}${hasVoting ? '<div id="vote-panel" class="vote-panel"><p>Загружаем вашу оценку…</p></div>' : ''}`);
+  const current = showDialog(m.title, `<p class="subtext">${esc(m.subject)} · ${esc(m.kind)} · TXT ${published ? '' : badge(m.status)}</p><div class="note" tabindex="0" aria-label="Текст материала">${esc(m.content)}</div>${m.has_photo ? '<p id="photo-message" class="form-message" role="status">Загружаем фото…</p><img id="material-photo" class="material-photo" alt="Фото к конспекту" hidden>' : ''}<div class="dialog-actions">${action('download', 'Скачать TXT', m.id, 'primary', 'download')}${published && !session ? action('student', 'Попробовать без регистрации') + '<p class="form-help">Чтобы поставить оценку или пожаловаться, начните как студент.</p>' : ''}${hasVoting ? action('report', 'Пожаловаться', m.id, 'outline danger', 'flag') : ''}</div>${ownDraft ? `<form id="draft-form" class="form-grid" data-id="${esc(m.id)}" data-needs-photo="${m.has_photo}" style="margin-top:12px"><p class="form-help">Черновик пока виден только вам. ${m.has_photo ? 'При необходимости выберите фото заново; повторная загрузка не заменяет ранее сохранённое фото.' : ''}</p>${m.has_photo ? photoFields() : ''}<p class="form-error" role="alert"></p><div><button type="submit" class="btn primary">Отправить черновик на модерацию</button></div></form>` : ''}${hasVoting ? '<div id="vote-panel" class="vote-panel"><p>Загружаем вашу оценку…</p></div>' : ''}`);
   if (m.has_photo) loadDetailPhoto(m.id, current, ownDraft);
   if (hasVoting) {
     try {
@@ -358,9 +383,9 @@ async function downloadItem(id) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 function openAdd() {
-  if (!session) { authForm(); return; }
+  if (!session) { studentForm(); return; }
   if (!isStudent()) return;
-  showDialog('Добавить материал', `<p class="subtext">После проверки материал появится в каталоге. Не добавляйте персональные данные и чужие работы.</p><form id="add-form" class="form-grid" style="margin-top:12px"><label class="field">Название <input name="title" required minlength="4" maxlength="80" placeholder="Например, Бинарный поиск: разбор"></label><div class="form-row"><label class="field">Дисциплина<select name="subject" required>${options(Object.keys(subjects), 'Выберите дисциплину')}</select></label><label class="field">Тип<select name="kind" required>${options(types, 'Выберите тип')}</select></label></div><label class="field">Краткое описание <span class="form-help">Необязательно, до 160 символов.</span><input name="description" maxlength="160"></label><label class="field">Текст материала <span class="form-help">От 20 до 12 000 символов.</span><textarea name="content" required minlength="20" maxlength="12000" rows="5" placeholder="Вставьте текст своего конспекта"></textarea></label><label class="field">Или подставьте текст из файла <span class="form-help">Поддерживается .txt в UTF-8, до 64 КБ.</span><input id="import-txt" type="file" accept=".txt,text/plain"></label>${photoFields()}<p class="form-error" role="alert"></p><div class="dialog-actions" style="margin-top:0"><button type="submit" class="btn primary">Отправить на модерацию</button>${action('close', 'Отмена')}</div></form>`);
+  showDialog('Добавить материал', `<p class="subtext">После проверки материал появится в каталоге. Не добавляйте персональные данные и чужие работы.</p><form id="add-form" class="form-grid" style="margin-top:12px"><label class="field">Название <input name="title" required minlength="4" maxlength="80" placeholder="Например, Бинарный поиск: разбор"></label><div class="form-row"><label class="field">Дисциплина <input id="material-subject" name="subject" list="subject-suggestions" required autocomplete="off" aria-describedby="subject-help" placeholder="Например, История искусств"><span class="form-help" id="subject-help">Выберите из подсказок или введите свою (2–80 символов).</span></label><datalist id="subject-suggestions">${options(availableSubjects())}</datalist><label class="field">Тип<select name="kind" required>${options(types, 'Выберите тип')}</select></label></div><label class="field">Краткое описание <span class="form-help">Необязательно, до 160 символов.</span><input name="description" maxlength="160"></label><label class="field">Текст материала <span class="form-help">От 20 до 12 000 символов.</span><textarea name="content" required minlength="20" maxlength="12000" rows="5" placeholder="Вставьте текст своего конспекта"></textarea></label><label class="field">Или подставьте текст из файла <span class="form-help">Поддерживается .txt в UTF-8, до 64 КБ.</span><input id="import-txt" type="file" accept=".txt,text/plain"></label>${photoFields()}<p class="form-error" role="alert"></p><div class="dialog-actions" style="margin-top:0"><button type="submit" class="btn primary">Отправить на модерацию</button>${action('close', 'Отмена')}</div></form>`);
 }
 function validPhoto(file) {
   if (!file) return;
@@ -395,9 +420,15 @@ async function submitMaterial(form, values) {
   let id = form.dataset.id;
   if (form.id === 'add-form' && !id) {
     const title = values.title.trim(), content = values.content.trim(), description = values.description.trim();
-    if (title.length < 4 || content.length < 20 || !Object.hasOwn(subjects, values.subject) || !types.includes(values.kind)) throw appError('Проверьте название, дисциплину, тип и длину текста.');
+    const subject = normalizeSubject(values.subject);
+    const subjectLength = [...subject].length;
+    if (subjectLength < 2 || subjectLength > 80) {
+      form.elements.subject.focus();
+      throw appError('Название дисциплины должно содержать от 2 до 80 символов.');
+    }
+    if (title.length < 4 || content.length < 20 || !types.includes(values.kind)) throw appError('Проверьте название, тип и длину текста.');
     try {
-      id = await result(api.rpc('create_material', { p_title: title, p_subject: values.subject, p_kind: values.kind, p_description: description, p_content: content, p_has_photo: Boolean(file) }));
+      id = await result(api.rpc('create_material', { p_title: title, p_subject: subject, p_kind: values.kind, p_description: description, p_content: content, p_has_photo: Boolean(file) }));
     } catch (error) {
       if (error?.code && error.code !== 'PGRST000') throw error;
       throw appError('Не удалось подтвердить создание черновика. Перед повторной попыткой проверьте раздел «Мои материалы».');
@@ -521,13 +552,18 @@ modal.addEventListener('submit', async (event) => {
   if (!api || form.dataset.busy) return;
   const errorNode = form.querySelector('.form-error');
   if (!errorNode) return;
+  const isAuthForm = ['auth-form', 'student-form', 'student-signout-form'].includes(form.id);
+  if (isAuthForm && authBusy) return;
   const values = Object.fromEntries(new FormData(form));
   const button = form.querySelector('[type="submit"]');
+  if (isAuthForm) { authBusy = true; renderHeader(); }
   form.dataset.busy = '1';
   errorNode.textContent = '';
   button.disabled = true;
   try {
     if (form.id === 'auth-form') await submitAuth(form, values);
+    if (form.id === 'student-form') await startStudent(form);
+    if (form.id === 'student-signout-form' && isAnonymous()) await signOut();
     if (form.id === 'add-form' || form.id === 'draft-form') await submitMaterial(form, values);
     if (form.id === 'report-form' && isStudent()) {
       if (!reportReasons.includes(values.reason)) throw appError('Выберите причину жалобы.');
@@ -538,9 +574,13 @@ modal.addEventListener('submit', async (event) => {
     }
     if (form.id === 'decision-form') await submitDecision(form, values);
   } catch (err) {
-    const message = friendlyError(err, form.id === 'auth-form' ? 'Не удалось выполнить вход или регистрацию. Проверьте подключение и повторите.' : 'Не удалось отправить данные. Проверьте подключение и повторите.');
+    const message = friendlyError(err, isAuthForm ? 'Не удалось выполнить действие с профилем. Проверьте подключение и повторите.' : 'Не удалось отправить данные. Проверьте подключение и повторите.');
     if (form.isConnected && modal.open) errorNode.textContent = message;
-  } finally { delete form.dataset.busy; button.disabled = false; }
+  } finally {
+    delete form.dataset.busy;
+    button.disabled = false;
+    if (isAuthForm) { authBusy = false; renderHeader(); }
+  }
 });
 $('search').addEventListener('input', renderCatalog);
 for (const id of ['subject-filter', 'type-filter', 'sort']) $(id).addEventListener('change', renderCatalog);
@@ -576,13 +616,16 @@ document.addEventListener('click', async (event) => {
     if (cmd === 'report') await reportForm(id);
     if (cmd === 'vote') await refreshRating(id, Number(btn.dataset.vote), btn);
     if (['approve', 'reject', 'keep', 'hide'].includes(cmd)) decisionForm(id, cmd);
+    if (cmd === 'student') studentForm();
     if (cmd === 'auth-mode') authForm(id);
-    if (cmd === 'auth') {
+    if (cmd === 'auth' && !authBusy) {
       if (!session) authForm();
+      else if (isAnonymous()) studentSignOutForm();
       else {
-        btn.disabled = true;
-        try { await result(api.auth.signOut({ scope: 'local' })); notify('Вы вышли из аккаунта.'); }
-        finally { renderHeader(); }
+        authBusy = true;
+        renderHeader();
+        try { await signOut(); }
+        finally { authBusy = false; renderHeader(); }
       }
     }
     if (cmd === 'refresh-catalog') await refreshCatalog();
