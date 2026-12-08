@@ -324,7 +324,13 @@ async function openItem(id) {
 }
 async function loadDetailPhoto(id, ticket, ownDraft) {
   try {
-    const file = await result(api.storage.from('material-photos').download(`${id}/photo`));
+    const headers = { apikey: config.supabaseAnonKey, 'Content-Type': 'application/json' };
+    if (session?.access_token) headers.Authorization = `Bearer ${session.access_token}`;
+    const response = await fetch(new URL('/functions/v1/read-material-photo', config.supabaseUrl), {
+      method: 'POST', headers, cache: 'no-store', body: JSON.stringify({ material_id: id })
+    });
+    if (!response.ok) throw Error('photo');
+    const file = await response.blob();
     if (ticket !== modalRevision || !modal.open) return;
     if (!photoTypes.has(file.type) || file.size < 1 || file.size > maxPhotoSize) throw Error('photo');
     photoURL = URL.createObjectURL(file);
